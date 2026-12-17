@@ -19,8 +19,6 @@ struct ToneEnergies {
 struct ToneCalibration {
     std::array<double, kNumChannels> g0{};
     std::array<double, kNumChannels> g1{};
-    std::array<double, kNumChannels> n0{};
-    std::array<double, kNumChannels> n1{};
     std::array<bool, kNumChannels> usable{};
 };
 
@@ -35,5 +33,14 @@ ToneCalibration calibrationFromTraining(std::span<const ToneEnergies> training);
 
 // Appends kChannels soft values in [-1, 1] (0 = erasure) for one symbol.
 void appendSoftValues(const ToneEnergies& e, const ToneCalibration& cal, std::vector<float>& out);
+
+// Adaptive slicer (D-019): per channel (bit i is on channel i % kChannels), over a whole header/body,
+// shift soft values by the midpoint of the mean positive and mean negative value. A fade or gain skew
+// between the channel's two tones moves that midpoint away from 0. Erasures (0) stay 0.
+void removeChannelBias(std::vector<float>& soft);
+
+// Scales each channel's soft values by its reliability (mean magnitude / variance), best channel = 1.
+// Called by removeChannelBias.
+void weightChannels(std::vector<float>& soft);
 
 } // namespace wt::phy::detail

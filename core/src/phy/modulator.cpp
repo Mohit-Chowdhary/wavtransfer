@@ -21,24 +21,39 @@ public:
     void reset() { phase_.fill(0.0); }
     // bits[k] > 0 -> f1 on channel k, otherwise (or missing: padding) f0.
     void appendSymbol(std::span<const float> bits, int samples, std::vector<float>& out);
+    // Let the last symbol's tones ring on for `samples` under a raised-cosine fade-out, so a frame
+    // ends without a click and its last data symbol keeps full amplitude.
+    void appendFadeTail(int samples, std::vector<float>& out);
 
 private:
+    void render(int samples, std::vector<float>& out, bool fading);
     std::array<double, kNumChannels> phase_{};
+    std::array<double, kNumChannels> step_{};
 };
 
 void ToneBank::appendSymbol(std::span<const float> bits, int samples, std::vector<float>& out) {
-    std::array<double, kNumChannels> step{};
     for (std::size_t k = 0; k < kNumChannels; ++k) {
         const bool one = k < bits.size() && bits[k] > 0.0f;
-        step[k] = kTwoPi * (one ? kF1[k] : kF0[k]) / kSampleRate;
+        step_[k] = kTwoPi * (one ? kF1[k] : kF0[k]) / kSampleRate;
     }
+    render(samples, out, false);
+}
+
+void ToneBank::appendFadeTail(int samples, std::vector<float>& out) {
+    render(samples, out, true);
+}
+
+void ToneBank::render(int samples, std::vector<float>& out, bool fading) {
     for (int n = 0; n < samples; ++n) {
         double sum = 0.0;
         for (std::size_t k = 0; k < kNumChannels; ++k) {
             sum += std::sin(phase_[k]);
-            phase_[k] = std::fmod(phase_[k] + step[k], kTwoPi);
+            phase_[k] = std::fmod(phase_[k] + step_[k], kTwoPi);
         }
-        out.push_back(static_cast<float>(kToneAmp * sum));
+        const double gain = fading ? 0.5 + 0.5 * std::cos(std::numbers::pi * static_cast<double>(n) /
+                                                          static_cast<double>(samples))
+                                   : 1.0;
+        out.push_back(static_cast<float>(kToneAmp * sum * gain));
     }
 }
 
@@ -63,8 +78,9 @@ void appendTraining(ToneBank& bank, std::vector<float>& out) {
     appendSilence(static_cast<std::size_t>(kRobustTiming.symbol), out);
 }
 
-// Appends everything up to the end of the body; the inter-frame gap is added by the caller.
-void appendFrameAudible(const TxFrame& frame, const std::vector<float>& chirp, std::vector<float>& out) {
+// Appends one frame including its inter-frame gap: the gap starts with the fade-out tail of the last
+// body symbol (kFadeSamples) and is silent for the rest.
+void appendFrame(const TxFrame& frame, const std::vector<float>& chirp, std::vector<float>& out) {
     if (frame.headerBits.size() != kHeaderCodedBits) {
         throw std::invalid_argument("phy::modulate: header must have kHeaderCodedBits bits");
     }
@@ -74,15 +90,16 @@ void appendFrameAudible(const TxFrame& frame, const std::vector<float>& chirp, s
     appendTraining(bank, out);
     appendBits(frame.headerBits, Mode::Robust, bank, out);
     appendBits(frame.bodyBits, frame.bodyMode, bank, out);
+    bank.appendFadeTail(kFadeSamples, out);
+    appendSilence(static_cast<std::size_t>(kInterFrameGap - kFadeSamples), out);
 }
 
-// Raised-cosine fade over kFadeSamples starting at `start`; rising = fade-in.
-void applyFade(std::vector<float>& out, std::size_t start, bool rising) {
+// Raised-cosine fade-in over kFadeSamples starting at `start`.
+void applyFadeIn(std::vector<float>& out, std::size_t start) {
     const auto len = static_cast<std::size_t>(kFadeSamples);
     for (std::size_t n = 0; n < len && start + n < out.size(); ++n) {
-        const double ramp =
+        const double gain =
             0.5 - 0.5 * std::cos(std::numbers::pi * static_cast<double>(n) / static_cast<double>(len));
-        const double gain = rising ? ramp : 1.0 - ramp;
         out[start + n] = static_cast<float>(out[start + n] * gain);
     }
 }
@@ -106,16 +123,12 @@ std::vector<float> modulate(std::span<const TxFrame> frames) {
     const std::vector<float> chirp = detail::chirpTemplate();
     std::vector<float> out;
     appendSilence(static_cast<std::size_t>(kLeadInSamples), out);
-    std::size_t audibleEnd = out.size();
     for (const TxFrame& frame : frames) {
-        appendFrameAudible(frame, chirp, out);
-        audibleEnd = out.size();
-        appendSilence(static_cast<std::size_t>(kInterFrameGap), out);
+        appendFrame(frame, chirp, out);
     }
     appendSilence(static_cast<std::size_t>(kTrailSamples), out);
     if (!frames.empty()) {
-        applyFade(out, static_cast<std::size_t>(kLeadInSamples), true);
-        applyFade(out, audibleEnd - static_cast<std::size_t>(kFadeSamples), false);
+        applyFadeIn(out, static_cast<std::size_t>(kLeadInSamples));
     }
     return out;
 }

@@ -92,16 +92,58 @@ TEST_CASE("Hamming: all-erased codeword ties to nibble 0") {
     CHECK(hammingDecodeSoft(std::array<float, kCodewordBits>{}) == 0);
 }
 
-TEST_CASE("encodeBlock: size, +-1 values and interleaver layout") {
+TEST_CASE("interleaverRows: padded so rows % 6 is 1 or 5") {
+    CHECK(interleaverRows(0) == 0);
+    for (std::size_t n = 1; n <= 300; ++n) {
+        const std::size_t rows = interleaverRows(n);
+        CHECK((rows % 6 == 1 || rows % 6 == 5));
+        CHECK(rows >= 2 * n);
+        CHECK(rows <= 2 * n + 3);
+        CHECK(codedBits(n) == 8 * rows);
+    }
+    CHECK(codedBits(8) == 136); // header
+}
+
+TEST_CASE("encodeBlock: size, +-1 values and interleaver layout (after descrambling)") {
     const std::vector<std::uint8_t> bytes{0xB4, 0x7E};
-    const auto soft = encodeBlock(bytes);
-    REQUIRE(soft.size() == 32);
-    const std::size_t rows = 4;
-    const std::array<std::uint8_t, 4> nibbles{0xB, 0x4, 0x7, 0xE};
+    auto soft = encodeBlock(bytes, 3);
+    REQUIRE(soft.size() == 40); // 4 codewords + 1 padding row
+    descramble(soft, 3);
+    const std::size_t rows = 5;
+    const std::array<std::uint8_t, 5> nibbles{0xB, 0x4, 0x7, 0xE, 0x0};
     for (std::size_t r = 0; r < rows; ++r) {
         const std::uint8_t cw = hammingEncode(nibbles[r]);
         for (std::size_t j = 0; j < kCodewordBits; ++j) {
             CHECK(soft[j * rows + r] == (codewordBit(cw, j) ? 1.0f : -1.0f));
+        }
+    }
+}
+
+TEST_CASE("each codeword touches all 6 channels, at most 2 bits on any one") {
+    for (std::size_t n = 1; n <= 68; ++n) {
+        const std::size_t rows = interleaverRows(n);
+        for (std::size_t r = 0; r < rows; ++r) {
+            std::array<int, 6> perChannel{};
+            for (std::size_t j = 0; j < kCodewordBits; ++j) {
+                ++perChannel[(j * rows + r) % 6];
+            }
+            for (int c : perChannel) {
+                CHECK(c >= 1);
+                CHECK(c <= 2);
+            }
+        }
+    }
+}
+
+TEST_CASE("scrambles differ on air and each decodes only with its own index") {
+    const std::vector<std::uint8_t> bytes{1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+    for (std::uint8_t s = 0; s < 8; ++s) {
+        const auto a = encodeBlock(bytes, s);
+        CHECK(*decodeBlock(a, bytes.size(), s) == bytes);
+        for (std::uint8_t t = 0; t < 8; ++t) {
+            if (t != s) {
+                CHECK(a != encodeBlock(bytes, t));
+            }
         }
     }
 }

@@ -43,6 +43,10 @@ if(WT_BUILD_CLI AND NOT EMSCRIPTEN)
     add_subdirectory(cli)
 endif()
 
+if(EMSCRIPTEN)
+    add_subdirectory(web/engine)
+endif()
+
 if(WT_BUILD_TESTS AND NOT EMSCRIPTEN)
     enable_testing()
     add_subdirectory(core/tests)

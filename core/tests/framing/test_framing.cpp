@@ -75,8 +75,31 @@ TEST_CASE("header: rejections") {
     CHECK_FALSE(mutate(4, 0));    // payloadLen 0
     CHECK_FALSE(mutate(4, 65));   // payloadLen > 64
     CHECK_FALSE(mutate(2, 2));    // seq == total
-    CHECK_FALSE(mutate(5, 1));    // reserved != 0
+    CHECK(mutate(5, 7));          // pass 7 is valid
+    CHECK_FALSE(mutate(5, 8));    // pass > 7
     CHECK_FALSE(parseHeader(std::span<const std::uint8_t>(good).first(7)).has_value());
+}
+
+TEST_CASE("header: pass byte round-trips") {
+    const FrameHeader h{Mode::Fast, 1, 0, 1, 10, 5};
+    const auto b = serializeHeader(h);
+    CHECK(b[5] == 5);
+    REQUIRE(parseHeader(b).has_value());
+    CHECK(parseHeader(b)->pass == 5);
+}
+
+TEST_CASE("packetize: copies of a frame differ on air (per-pass scrambling) but decode the same") {
+    std::vector<std::uint8_t> msg(30, 0x42);
+    const auto frames = packetize(msg, TxConfig{Mode::Fast, 3}, 9);
+    REQUIRE(frames.size() == 3);
+    CHECK(frames[0].bodyBits != frames[1].bodyBits);
+    CHECK(frames[1].bodyBits != frames[2].bodyBits);
+    for (std::size_t p = 0; p < 3; ++p) {
+        const auto body =
+            codec::decodeBlock(frames[p].bodyBits, msg.size() + kBodyCrcBytes, static_cast<std::uint8_t>(p));
+        REQUIRE(body.has_value());
+        CHECK(std::equal(msg.begin(), msg.end(), body->begin()));
+    }
 }
 
 TEST_CASE("packetize: frame count, pass-major order, sizes, constant msgId") {
@@ -88,7 +111,7 @@ TEST_CASE("packetize: frame count, pass-major order, sizes, constant msgId") {
     const std::array<std::size_t, 3> lens{64, 64, 2};
     for (std::size_t i = 0; i < frames.size(); ++i) {
         CHECK(frames[i].bodyMode == Mode::Robust);
-        CHECK(frames[i].headerBits.size() == 128);
+        CHECK(frames[i].headerBits.size() == kHeaderCodedBits);
         const auto h = a.onHeader(frames[i].headerBits);
         REQUIRE(h.has_value());
         CHECK(h->msgId == 77);
@@ -96,8 +119,15 @@ TEST_CASE("packetize: frame count, pass-major order, sizes, constant msgId") {
         CHECK(h->total == 3);
         CHECK(h->payloadLen == lens[i % 3]);
         CHECK(frames[i].bodyBits.size() == bodyCodedBits(lens[i % 3]));
-        CHECK(frames[i].headerBits == frames[i % 3].headerBits);
-        CHECK(frames[i].bodyBits == frames[i % 3].bodyBits);
+        // Copies carry the same seq but a different pass, so they differ on air (D-021).
+        const auto hi = parseHeader(
+            *codec::decodeBlock(frames[i].headerBits, kHeaderBytes, static_cast<std::uint8_t>(i / 3)));
+        const auto h0 = parseHeader(*codec::decodeBlock(frames[i % 3].headerBits, kHeaderBytes, 0));
+        REQUIRE(hi.has_value());
+        REQUIRE(h0.has_value());
+        CHECK(hi->seq == h0->seq);
+        CHECK(hi->pass == i / 3);
+        CHECK(frames[i].bodyBits.size() == frames[i % 3].bodyBits.size());
     }
     CHECK(packetize(msg, TxConfig{Mode::Fast, 1}, 0)[0].bodyMode == Mode::Fast);
 }

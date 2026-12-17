@@ -17,7 +17,7 @@
     },
     {
       "name": "wasm",
-      "displayName": "Emscripten (T05 fills this in)",
+      "displayName": "Emscripten (WASM engine)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/wasm",
       "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",

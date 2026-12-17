@@ -24,9 +24,9 @@ TEST_CASE("modulate size equals frameSamples + transmissionOverheadSamples") {
 }
 
 TEST_CASE("frameSamples matches the phy.md reference sizes for a 64-byte frame") {
-    CHECK(frameSamples(Mode::Fast, 16 * 68) == 119040);
+    CHECK(frameSamples(Mode::Fast, 16 * 68) == 120000);
     // phy.md §5 lists 205 440 for ROBUST, but its own formula gives 31 680 + 182 * 960 = 206 400.
-    CHECK(frameSamples(Mode::Robust, 16 * 68) == 206400);
+    CHECK(frameSamples(Mode::Robust, 16 * 68) == 207360);
     CHECK(transmissionOverheadSamples() == 4800);
 }
 

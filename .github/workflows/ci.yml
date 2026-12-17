@@ -24,6 +24,23 @@ jobs:
       - name: Test
         run: ctest --preset dev
 
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: seanmiddleditch/gha-setup-ninja@v5
+      - uses: mymindstorm/setup-emsdk@v14
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build WASM and run Vitest
+        working-directory: web/engine
+        run: |
+          npm ci
+          npm run build:wasm
+          npm test
+          npm run build
+
   format:
     runs-on: ubuntu-latest
     steps:

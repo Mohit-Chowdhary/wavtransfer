@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>wavtransfer · receive</title><link rel="stylesheet" href="./style.css"></head>
+<body><main class="rx">
+<h1><a href="./">wavtransfer</a> · Receive</h1>
+<p class="sub">Press Listen, then transmit from the other device. The mic is opened only while listening.</p>
+<div class="card">
+  <button id="go" class="main" disabled>Loading…</button>
+  <p id="err" class="err" role="alert"></p>
+  <div class="bins" id="bins" aria-hidden="true"></div>
+  <div class="rms"><div id="rms"></div></div>
+  <p class="muted">Each group is one channel. Two bars per channel are its "0" and "1" tones. The lit bar is the tone currently heard.</p>
+</div>
+<div class="card">
+  <div class="muted">Status: <b id="state" aria-live="polite">idle</b></div>
+  <div class="dots" id="dots"></div>
+  <ol class="log" id="log"></ol>
+</div>
+<div class="card"><div class="muted">Messages received</div><div id="msgs"></div></div>
+<details class="card"><summary class="muted">Decode an audio file (debug)</summary>
+  <input type="file" id="file" accept="audio/*" style="margin-top:8px"><div id="fileout"></div></details>
+<script type="module" src="./receive.ts"></script>
+</main></body></html>

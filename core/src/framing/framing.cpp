@@ -13,6 +13,7 @@ namespace {
 
 constexpr int kMinRepeats = 1;
 constexpr int kMaxRepeats = 8;
+constexpr std::uint8_t kMaxPass = kMaxRepeats - 1;
 
 void validate(std::span<const std::uint8_t> message, const TxConfig& cfg) {
     if (message.empty()) {
@@ -32,7 +33,7 @@ void validate(std::span<const std::uint8_t> message, const TxConfig& cfg) {
 FrameTx buildFrame(const FrameHeader& h, std::span<const std::uint8_t> payload) {
     const auto header = serializeHeader(h);
     const std::vector<std::uint8_t> body = makeBody(header, payload);
-    return FrameTx{h.mode, codec::encodeBlock(header), codec::encodeBlock(body)};
+    return FrameTx{h.mode, codec::encodeBlock(header, h.pass), codec::encodeBlock(body, h.pass)};
 }
 
 } // namespace
@@ -44,7 +45,7 @@ std::array<std::uint8_t, kHeaderBytes> serializeHeader(const FrameHeader& h) {
     out[2] = h.seq;
     out[3] = h.total;
     out[4] = h.payloadLen;
-    out[5] = 0;
+    out[5] = h.pass;
     const std::uint16_t crc = codec::crc16(std::span<const std::uint8_t>(out).first(kHeaderCrcSpan));
     out[6] = static_cast<std::uint8_t>(crc >> 8);
     out[7] = static_cast<std::uint8_t>(crc & 0xFFU);
@@ -65,29 +66,30 @@ std::optional<FrameHeader> parseHeader(std::span<const std::uint8_t> bytes) {
     const std::uint8_t total = bytes[3];
     const std::uint8_t len = bytes[4];
     if (version != kVersion || mode > 1 || total == 0 || seq >= total || len == 0 || len > kMaxPayload ||
-        bytes[5] != 0) {
+        bytes[5] > kMaxPass) {
         return std::nullopt;
     }
-    return FrameHeader{static_cast<Mode>(mode), bytes[1], seq, total, len};
+    return FrameHeader{static_cast<Mode>(mode), bytes[1], seq, total, len, bytes[5]};
 }
 
 std::vector<FrameTx> packetize(std::span<const std::uint8_t> message, const TxConfig& cfg,
                                std::uint8_t msgId) {
     validate(message, cfg);
     const std::size_t total = (message.size() + kMaxPayload - 1) / kMaxPayload;
-    std::vector<FrameTx> unique;
-    unique.reserve(total);
-    for (std::size_t seq = 0; seq < total; ++seq) {
-        const std::span<const std::uint8_t> chunk =
-            message.subspan(seq * kMaxPayload, std::min(kMaxPayload, message.size() - seq * kMaxPayload));
-        const FrameHeader h{cfg.mode, msgId, static_cast<std::uint8_t>(seq), static_cast<std::uint8_t>(total),
-                            static_cast<std::uint8_t>(chunk.size())};
-        unique.push_back(buildFrame(h, chunk));
-    }
     std::vector<FrameTx> frames;
-    frames.reserve(unique.size() * static_cast<std::size_t>(cfg.repeats));
+    frames.reserve(total * static_cast<std::size_t>(cfg.repeats));
     for (int pass = 0; pass < cfg.repeats; ++pass) {
-        frames.insert(frames.end(), unique.begin(), unique.end());
+        for (std::size_t seq = 0; seq < total; ++seq) {
+            const std::span<const std::uint8_t> chunk =
+                message.subspan(seq * kMaxPayload, std::min(kMaxPayload, message.size() - seq * kMaxPayload));
+            const FrameHeader h{cfg.mode,
+                                msgId,
+                                static_cast<std::uint8_t>(seq),
+                                static_cast<std::uint8_t>(total),
+                                static_cast<std::uint8_t>(chunk.size()),
+                                static_cast<std::uint8_t>(pass)};
+            frames.push_back(buildFrame(h, chunk));
+        }
     }
     return frames;
 }

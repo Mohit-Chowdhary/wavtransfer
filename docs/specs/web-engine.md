@@ -1,6 +1,6 @@
 # Web engine spec (WASM + crypto + audio I/O, no UI)
 
-Status: **v1**. Package: `web/engine` (TypeScript, ES modules). The UI (`web/app`) may import **only** from `web/engine/src/index.ts`.
+Status: **v1**. **D-026: crypto is deferred.** The shipped API drops the `passphrase` arguments and `decrypt-failed`, and adds `empty-message`; §3 applies again once crypto returns. The site lives in `pages/` instead of `harness.html`. Package: `web/engine` (TypeScript, ES modules). The UI (`web/app`) may import **only** from `web/engine/src/index.ts`.
 
 ## 1. Layout
 

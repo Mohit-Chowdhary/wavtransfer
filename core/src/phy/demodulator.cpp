@@ -4,6 +4,8 @@
 #include "phy/phy.hpp"
 #include "phy/symbol.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <deque>
 #include <stdexcept>
 #include <utility>
@@ -43,6 +45,38 @@ private:
     float bestRho_ = -1.0f;
 };
 
+// Decision sharpness of one symbol: mean over channels of |e1 - e0| / (e1 + e0). A window that
+// straddles a symbol boundary mixes two tones on every channel whose bit changed, lowering it.
+double contrast(const detail::ToneEnergies& e) {
+    double sum = 0.0;
+    for (std::size_t k = 0; k < detail::kNumChannels; ++k) {
+        sum += std::abs(e.e1[k] - e.e0[k]) / (e.e1[k] + e.e0[k] + 1e-30);
+    }
+    return sum / static_cast<double>(detail::kNumChannels);
+}
+
+// Second-order early-late timing loop (D-017). Positions are fractional absolute samples.
+class TimingLoop {
+public:
+    void start(double firstSymbol) {
+        next_ = firstSymbol;
+        ratio_ = 0.0;
+    }
+    double next() const { return next_; }
+    // early/late: contrast of windows shifted by -probe/+probe. Advances to the next symbol.
+    void advance(int symbolLen, double early, double late, int probe) {
+        const double d = (early - late) / (early + late + 1e-12); // > 0: we are late
+        const double err = -d * probe;                            // samples to move (negative = earlier)
+        ratio_ = std::clamp(ratio_ + kTrackBeta * err / symbolLen, -kTrackMaxRatio, kTrackMaxRatio);
+        next_ += symbolLen * (1.0 + ratio_) + kTrackAlpha * err;
+    }
+    void advanceUntracked(int symbolLen) { next_ += symbolLen * (1.0 + ratio_); }
+
+private:
+    double next_ = 0.0;
+    double ratio_ = 0.0; // estimated (receiver - sender) clock/speed mismatch
+};
+
 } // namespace
 
 struct Demodulator::Impl {
@@ -57,7 +91,8 @@ struct Demodulator::Impl {
     PeakPicker picker;
     SamplePos searchPos = 0; // SEARCH: start of the next correlation block
     SamplePos syncPos = 0;   // chirp start of the current frame
-    SamplePos nextSym = 0;   // start of the next symbol (guard included)
+    SamplePos nextSym = 0;   // start of the next symbol (guard included), = floor(loop.next())
+    TimingLoop loop;
     std::size_t symIndex = 0;
     Mode bodyMode = Mode::Fast;
     std::size_t bodyBits = 0;
@@ -71,6 +106,7 @@ struct Demodulator::Impl {
     void run();
     bool stepSearch();
     bool stepSymbol();
+    bool tracking() const;
     void onSymbol(const detail::ToneEnergies& e);
     void finishHeader();
     void finishBody();
@@ -108,6 +144,7 @@ bool Demodulator::Impl::stepSearch() {
     for (std::size_t j = 0; j < rho.size(); ++j) {
         if (picker.feed(searchPos + static_cast<SamplePos>(j), rho[j])) {
             syncPos = picker.best();
+            loop.start(static_cast<double>(syncPos + kTrainingOffset));
             nextSym = syncPos + kTrainingOffset;
             symIndex = 0;
             state = State::Train;
@@ -121,15 +158,30 @@ bool Demodulator::Impl::stepSearch() {
 
 bool Demodulator::Impl::stepSymbol() {
     const ModeTiming& t = symbolTiming();
-    const SamplePos windowStart = nextSym + t.guard;
+    const int probe = t.guard / 2;
     const auto& hann = (&t == &kFastTiming) ? hannFast : hannRobust;
-    if (!history.has(windowStart, hann.size())) {
+    // Window centred in the symbol: [start + G/2, start + G/2 + W); probes at +-G/2 around it.
+    const SamplePos start = static_cast<SamplePos>(std::floor(loop.next()));
+    const SamplePos windowStart = start + probe;
+    if (!history.has(windowStart - probe, hann.size() + 2 * static_cast<std::size_t>(probe))) {
         return false;
     }
     const detail::ToneEnergies e = detail::measureSymbol(history.view(windowStart, hann.size()), hann);
-    nextSym += t.symbol;
+    if (tracking()) {
+        const auto early = detail::measureSymbol(history.view(windowStart - probe, hann.size()), hann);
+        const auto late = detail::measureSymbol(history.view(windowStart + probe, hann.size()), hann);
+        loop.advance(t.symbol, contrast(early), contrast(late), probe);
+    } else {
+        loop.advanceUntracked(t.symbol);
+    }
+    nextSym = static_cast<SamplePos>(std::floor(loop.next()));
     onSymbol(e);
     return true;
+}
+
+// Track on every symbol with signal on all channels: training T0/T1, header, body (not silent T2).
+bool Demodulator::Impl::tracking() const {
+    return !(state == State::Train && symIndex == kTrainingSymbols - 1);
 }
 
 void Demodulator::Impl::onSymbol(const detail::ToneEnergies& e) {
@@ -152,12 +204,14 @@ void Demodulator::Impl::onSymbol(const detail::ToneEnergies& e) {
 
 void Demodulator::Impl::finishHeader() {
     soft.resize(kHeaderCodedBits);
+    detail::removeChannelBias(soft);
     events.emplace_back(Event::HeaderReady, std::exchange(soft, {}));
     state = State::AwaitDecision;
 }
 
 void Demodulator::Impl::finishBody() {
     soft.resize(bodyBits);
+    detail::removeChannelBias(soft);
     events.emplace_back(Event::BodyReady, std::exchange(soft, {}));
     restartSearch(nextSym);
 }

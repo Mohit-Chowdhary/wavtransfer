@@ -16,3 +16,4 @@ build/
 node_modules/
 dist/
 web/engine/src/wasm/
+core/tests/fixtures/*.wav

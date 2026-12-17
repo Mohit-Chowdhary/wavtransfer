@@ -70,15 +70,34 @@ TEST_CASE("args: invalid combinations throw UsageError") {
     CHECK_THROWS_AS(parse({"frobnicate"}), wtx::UsageError);
 }
 
-TEST_CASE("run: usage errors and unimplemented commands exit 2") {
+TEST_CASE("run: usage errors exit 2 (device commands are only parsed here, never run)") {
     std::string out;
     std::string err;
     CHECK(runArgs({"encode", "-t", "hi"}, out, err) == wtx::kExitUsage);
     CHECK(err.find("usage") != std::string::npos);
-    CHECK(runArgs({"listen"}, out, err) == wtx::kExitUsage);
-    CHECK(err.find("not implemented") != std::string::npos);
-    CHECK(runArgs({"send", "-t", "x"}, out, err) == wtx::kExitUsage);
-    CHECK(runArgs({"record", "-o", "x.wav"}, out, err) == wtx::kExitUsage);
+    CHECK(runArgs({"send"}, out, err) == wtx::kExitUsage);                     // no message
+    CHECK(runArgs({"record", "-o", "x.wav"}, out, err) == wtx::kExitUsage);    // no --seconds
+    CHECK(runArgs({"listen", "--seconds", "0"}, out, err) == wtx::kExitUsage); // out of range
+    CHECK(runArgs({"listen", "-o", "x.wav"}, out, err) == wtx::kExitUsage);    // option not allowed
+}
+
+TEST_CASE("args: send / listen / record") {
+    const auto send = parse({"send", "-t", "hey", "--mode", "robust", "--repeats", "2"});
+    CHECK(send.command == wtx::Command::Send);
+    CHECK(send.text == "hey");
+    CHECK(send.tx.mode == wt::Mode::Robust);
+    CHECK(send.tx.repeats == 2);
+    CHECK_THROWS_AS(parse({"send", "-t", "a", "-o", "x.wav"}), wtx::UsageError);
+    CHECK(parse({"listen"}).seconds == 0.0);
+    CHECK(parse({"listen", "--seconds", "12.5"}).seconds == 12.5);
+    CHECK_THROWS_AS(parse({"listen", "--seconds", "abc"}), wtx::UsageError);
+    const auto rec = parse({"record", "-o", "f.wav", "--seconds", "8"});
+    CHECK(rec.command == wtx::Command::Record);
+    CHECK(rec.outPath == "f.wav");
+    CHECK(rec.seconds == 8.0);
+    CHECK(parse({"listen", "--device", "array"}).device == "array");
+    CHECK(parse({"devices"}).command == wtx::Command::Devices);
+    CHECK_THROWS_AS(parse({"decode", "-i", "x.wav", "--device", "a"}), wtx::UsageError);
 }
 
 TEST_CASE("run: decode of a missing file is an I/O error (exit 2)") {

@@ -51,9 +51,8 @@ const RxEvent* findComplete(const std::vector<RxEvent>& ev) {
 }
 
 FrameTx corrupted(FrameTx f) {
-    for (std::size_t i = 0; i < 16; ++i) { // flip 16 bits: two whole codewords' worth -> CRC fails
-        f.bodyBits[i * 8] = -f.bodyBits[i * 8];
-        f.bodyBits[i * 8 + 1] = -f.bodyBits[i * 8 + 1];
+    for (float& b : f.bodyBits) { // invert every bit: decodes to the complement -> CRC fails
+        b = -b;
     }
     return f;
 }

@@ -43,11 +43,24 @@ inline constexpr int kPostChirpGap = 480;            // silence after the chirp
 inline constexpr int kTrainingSymbols = 3;           // T0 all f0, T1 all f1, T2 silence (ROBUST timing)
 inline constexpr int kInterFrameGap = 2400;          // silence after each frame
 inline constexpr int kFadeSamples = 480;             // raised-cosine fade at transmission start/end
-inline constexpr std::size_t kHeaderCodedBits = 128; // 8 header bytes * 16 coded bits
+inline constexpr std::size_t kHeaderCodedBits = 136; // 8 header bytes -> 17 codewords (D-019)
 
 // --- Receiver tunables (phy.md section 7) ---
-inline constexpr double kSyncThreshold = 0.35;
+inline constexpr double kSyncThreshold = 0.25;
 inline constexpr int kSyncRefineSamples = 480; // after threshold crossing, search this long for the max
-inline constexpr double kErasureFactor = 4.0;
+// Erasures (phy.md 6.3-6.4 as revised by D-018), relative to the training gains, NOT to a
+// measured noise floor (the silent training symbol is full of reverb tail):
+//  - channel dead: min(g0, g1) < kDeadChannelRatio * median over channels of min(g0, g1)  (-20 dB)
+//  - symbol dropout: e0/g0 + e1/g1 < kDropoutRatio                                        (-10 dB)
+inline constexpr double kDeadChannelRatio = 0.01;
+inline constexpr double kDropoutRatio = 0.1;
+
+// --- Symbol timing tracking (phy.md 6.5a; D-017) ---
+// Each window is centred in its symbol (G/2 slack each side). Early/late probes at +-G/2 drive a
+// second-order loop: phase gain kTrackAlpha (fraction of the timing error corrected per symbol) and
+// frequency gain kTrackBeta (speed-ratio learning rate). Speed estimate is clamped to +-kTrackMaxRatio.
+inline constexpr double kTrackAlpha = 0.3;
+inline constexpr double kTrackBeta = 0.02;
+inline constexpr double kTrackMaxRatio = 0.01;
 
 } // namespace wt::phy

@@ -1,6 +1,7 @@
 // Implements the public API by wiring framing (bytes <-> coded bits) and phy (bits <-> samples).
 // Spec: docs/specs/architecture.md section 3.
 #include "framing/framing.hpp"
+#include "phy/params.hpp"
 #include "phy/phy.hpp"
 #include "wavtransfer/wavtransfer.hpp"
 
@@ -12,6 +13,8 @@
 
 namespace wt {
 namespace {
+
+static_assert(phy::kHeaderCodedBits == framing::kHeaderCodedBits, "phy/framing header size mismatch");
 
 // Receiver feeds the demodulator in slices of this size so its buffering stays bounded
 // no matter how large a single push() is.

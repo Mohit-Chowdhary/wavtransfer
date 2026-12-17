@@ -1,5 +1,5 @@
 // Private to the framing module: body build/verify (frame.md section 3).
-// Body = payload || CRC-32(header bytes 0..5 || payload), CRC big-endian.
+// Body = payload || CRC-32(header bytes 0..5 with byte 5 (pass) as 0 || payload), CRC big-endian.
 #pragma once
 
 #include "framing/framing.hpp"

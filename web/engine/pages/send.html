@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>wavtransfer · send</title><link rel="stylesheet" href="./style.css"></head>
+<body><main class="tx">
+<h1><a href="./">wavtransfer</a> · Send</h1>
+<p class="sub">Type a message and press Transmit. The other device must be listening.</p>
+<div class="card">
+  <label for="msg" class="muted">Message</label>
+  <textarea id="msg" placeholder="hello from the other phone"></textarea>
+  <div class="row muted"><span id="count" class="mono">0 B</span><span id="est" class="mono"></span></div>
+  <div class="row">
+    <label>Mode <select id="mode"><option value="fast">FAST</option><option value="robust">ROBUST (echoey rooms)</option></select></label>
+    <label>Repeats <input id="repeats" type="number" min="1" max="8" value="3" style="width:60px"></label>
+  </div>
+  <div class="row"><button id="go" class="main" disabled>Loading…</button><span id="status" class="muted"></span></div>
+  <div class="bar"><div id="prog"></div></div>
+</div>
+<script type="module" src="./send.ts"></script>
+</main></body></html>

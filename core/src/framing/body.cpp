@@ -8,6 +8,7 @@ namespace {
 std::uint32_t bodyCrc(const std::array<std::uint8_t, kHeaderBytes>& header,
                       std::span<const std::uint8_t> payload) {
     std::vector<std::uint8_t> covered(header.begin(), header.begin() + kHeaderCrcSpan);
+    covered[5] = 0; // the pass byte is excluded so every copy carries identical body bytes (D-021)
     covered.insert(covered.end(), payload.begin(), payload.end());
     return codec::crc32(covered);
 }

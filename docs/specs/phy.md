@@ -110,3 +110,12 @@ Sender and receiver sample clocks may differ by ±200 ppm. That is ≤ 0.9 ms ov
 ## 7. Tunable constants (may change through a STATE.md decision)
 
 `kSyncThreshold = 0.35`, erasure factor `4`, gap lengths. Everything else is part of the on-air format and is frozen in v1.
+
+## 8. Revisions after T03 (authoritative where they differ from the sections above)
+
+- **Header** = 136 coded bits → 23 ROBUST symbols (D-019). Frame sizes: FAST 64-byte frame = 120 000 samples (+ body bits now `codec::codedBits(len+4)`).
+- **Window placement and timing tracking (D-017):** window = `[symStart + G/2, symStart + G/2 + W)`. Early/late windows shifted by ±G/2 are measured too. Contrast = mean over channels of |e1−e0|/(e1+e0). `d = (early−late)/(early+late)`, `err = −d·G/2`. `ratio += 0.02·err/Ts` (clamped ±1 %), `next += Ts·(1+ratio) + 0.3·err`. No tracking on the silent T2 symbol.
+- **Calibration and erasures (D-018):** replaces §6.3–6.4's noise-floor rule. `g0` from T0, `g1` from T1 (T2 unused). If one training symbol's total is < 0.1× the other's, copy the stronger one's gains. A channel is dead if `min(g0,g1) < 0.01 × median`. Per symbol, erase if `e0/g0 + e1/g1 < 0.1`.
+- **After a header/body is collected (D-019):** per channel, subtract the midpoint of the mean positive and mean negative soft value (≥ 4 each side), then multiply by reliability `m/(var+0.01)` normalised to the best channel.
+- **Frame end:** the last body symbol's tones ring on for 480 samples under a raised-cosine fade inside the inter-frame gap (no fade on data).
+- `kSyncThreshold = 0.25` (D-023).

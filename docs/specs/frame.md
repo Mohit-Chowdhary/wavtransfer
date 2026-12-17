@@ -77,3 +77,10 @@ State is keyed by `(msg_id, seq)`, with at most **4 messages in flight**; when a
 - The CRC check values above.
 - Hamming: every nibble 0..15 round-trips. Every single-bit flip is corrected. Any 2 erasures (soft 0) with the other 6 bits correct decode correctly.
 - Interleaver: encode → decode identity for 1..68-byte blocks.
+
+## 10. Revisions after T03 (authoritative where they differ from the sections above)
+
+- **Header byte 5 = pass index** 0..7 (was reserved). Parse rejects > 7. The body CRC-32 covers header bytes 0..5 **with byte 5 set to 0** (D-021).
+- **Interleaver rows** `R = 2·n + (1 if (2n) % 6 ∈ {0,4} else 3)`, so R % 6 ∈ {1,5}. Padding rows encode nibble 0 and are ignored on decode. Coded bits per block = `8·R` (header: 136) (D-019).
+- **Whitening:** after interleaving, multiply by ±1 from a 9-bit LFSR (x⁹+x⁵+1). Seed = `(0x1FF ^ (pass·0x6D)) & 0x1FF` (0 → 0x1FF). Header and body both use the frame's pass. The receiver tries passes 0..7 on the header and keeps the one whose CRC passes and whose byte 5 matches.
+- **Combining** happens on descrambled soft values (`codec::descramble`, then `codec::decodeDescrambled`).
