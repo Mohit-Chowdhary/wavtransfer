@@ -1,0 +1,15 @@
+# wtx_lib: everything except main() (WAV I/O, arg parsing, commands) so it is unit-testable.
+file(GLOB WTX_LIB_SRC CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+if(WTX_LIB_SRC)
+    add_library(wtx_lib STATIC ${WTX_LIB_SRC})
+    target_include_directories(wtx_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(wtx_lib PUBLIC wtcore)
+    wt_set_warnings(wtx_lib)
+endif()
+
+add_executable(wtx main.cpp)
+target_link_libraries(wtx PRIVATE wtcore)
+if(TARGET wtx_lib)
+    target_link_libraries(wtx PRIVATE wtx_lib)
+endif()
+wt_set_warnings(wtx)

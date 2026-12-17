@@ -11,3 +11,8 @@
 *.pdb
 
 main.obj
+
+build/
+node_modules/
+dist/
+web/engine/src/wasm/
